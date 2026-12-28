@@ -22,6 +22,11 @@ jobs:
           distribution: temurin
           java-version: 21
 
+      - name: Put the web page in the www folder
+        run: |
+          mkdir -p www
+          cp index.html www/index.html
+
       - name: Install npm packages
         run: npm install
 
@@ -29,7 +34,7 @@ jobs:
         run: npx cap add android
 
       - name: Add notification permissions
-        run: python3 scripts/patch_manifest.py
+        run: python3 patch_manifest.py
 
       - name: Sync web files into Android project
         run: npx cap sync android
