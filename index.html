@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<title>রিমাইন্ডার</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f6f5fb;--ink:#1d1b2e;--acc:#5b3fd1;--onacc:#fff;--line:#dcd8ee;--card:#fff;--warn:#c2410c;--ok:#15803d;--mute:#645f80;color-scheme:light;box-sizing:border-box}
+@media (prefers-color-scheme:dark){:root{--bg:#14121f;--ink:#eceaf7;--acc:#a99bff;--onacc:#1a1330;--line:#2e2a47;--card:#1d1a2e;--warn:#fb923c;--ok:#4ade80;--mute:#a29db8;color-scheme:dark}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,"Noto Sans Bengali","Hind Siliguri",sans-serif}
+main{max-width:640px;margin:0 auto;padding:calc(16px + max(env(safe-area-inset-top,0px),var(--safe-area-inset-top,0px))) 16px calc(40px + max(env(safe-area-inset-bottom,0px),var(--safe-area-inset-bottom,0px)))}
+h1{font-size:1.6rem;margin:0}.sub,.mute{color:var(--mute);margin:4px 0}
+h2{font-size:1.05rem;margin:20px 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin:12px 0}
+.card.warn{border-color:var(--warn)}
+label{display:block;font-weight:600;margin:10px 0 4px}
+input,select,textarea,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px 10px}
+textarea,select{width:100%}input[type=date],input[type=time]{width:100%}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+button{cursor:pointer}.p{background:var(--acc);border-color:var(--acc);color:var(--onacc);font-weight:700}
+:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}.chips button{padding:6px 10px;font-size:.9rem}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
+.tag{font-size:.8rem;font-weight:700;padding:1px 8px;border-radius:10px;border:1px solid currentColor}
+.over{color:var(--warn)}.soon{color:var(--acc)}.done{color:var(--ok)}
+.txt{white-space:pre-wrap;word-break:break-word;margin:4px 0}
+#fmsg{min-height:1.6em;margin:8px 0 0}
+</style>
+</head>
+<body>
+<main>
+<h1>রিমাইন্ডার</h1>
+<p class="sub">সময় ঠিক করুন, নোট লিখুন। সময়মতো নোটিফিকেশন আসবে।</p>
+
+<div class="card warn" id="setup" hidden>
+  <b id="stitle"></b>
+  <p id="stext" class="mute"></p>
+  <button class="p" type="button" id="grant">অনুমতি দিন</button>
+</div>
+
+<form id="f" class="card">
+  <label for="txt">কী মনে করাবো?</label>
+  <textarea id="txt" rows="3" maxlength="300" required placeholder="যেমন: ওষুধ খাওয়া, বিল দেওয়া, মিটিং"></textarea>
+  <div class="two">
+    <div><label for="dt">তারিখ</label><input type="date" id="dt" required></div>
+    <div><label for="tm">সময়</label><input type="time" id="tm" required></div>
+  </div>
+  <div class="chips">
+    <button type="button" data-q="10">১০ মিনিট পরে</button>
+    <button type="button" data-q="60">১ ঘণ্টা পরে</button>
+    <button type="button" data-q="morning">কাল সকাল ৮টা</button>
+  </div>
+  <label for="rep">কাজ না করলে বারবার মনে করাও</label>
+  <select id="rep">
+    <option value="0">না, একবারই</option>
+    <option value="5">৫ মিনিট পরপর</option>
+    <option value="10">১০ মিনিট পরপর</option>
+    <option value="15">১৫ মিনিট পরপর</option>
+    <option value="30">৩০ মিনিট পরপর</option>
+  </select>
+  <p class="mute">বারবার মনে করালে সর্বোচ্চ ৮ বার আসবে। "সম্পন্ন" চাপলেই থেমে যাবে।</p>
+  <button class="p" type="submit">রিমাইন্ডার সেট করুন</button>
+  <p id="fmsg" role="status"></p>
+</form>
+
+<div id="list"></div>
+<p><button type="button" id="test">নোটিফিকেশন পরীক্ষা (১০ সেকেন্ড পরে)</button></p>
+</main>
+<script>
+(function(){
+var $=function(i){return document.getElementById(i)};
+var C=window.Capacitor,N=!!(C&&C.isNativePlatform&&C.isNativePlatform()),P=(C&&C.Plugins)||{},LN=P.LocalNotifications,AP=P.App;
+var KEY="rem-v1",S=load(),SNZ=[5,10,30,60];
+function load(){try{var v=JSON.parse(localStorage.getItem(KEY));if(v&&Array.isArray(v.list))return v}catch(e){}return {seq:0,list:[]}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+function bn(n){return Number(n).toLocaleString("bn-BD")}
+function pad(n){return (n<10?"0":"")+n}
+function fmt(ms){try{return new Date(ms).toLocaleString("bn-BD",{dateStyle:"medium",timeStyle:"short"})}catch(e){return new Date(ms).toLocaleString()}}
+function setDT(d){$("dt").value=d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());$("tm").value=pad(d.getHours())+":"+pad(d.getMinutes())}
+function msg(t){$("fmsg").textContent=t}
+setDT(new Date(Date.now()+10*60000));
+
+/* ---- notification scheduling ---- */
+function find(id){return S.list.filter(function(r){return r.id===id})[0]}
+async function sched(r){
+  if(!N)return;
+  var ns=[],now=Date.now(),n=r.rep?Math.min(r.max||8,19):0;
+  for(var k=0;k<=n;k++){
+    var t=r.when+k*r.rep*60000;if(t<=now+1000)continue;
+    ns.push({id:r.id*20+k,title:k?"⏰ আবার মনে করাচ্ছি":"⏰ রিমাইন্ডার",body:r.text,channelId:"rem",actionTypeId:"REM",
+      schedule:{at:new Date(t),allowWhileIdle:true},extra:{rid:r.id}});
+  }
+  if(ns.length)await LN.schedule({notifications:ns});
+}
+async function cancelR(id){
+  if(!N)return;
+  var a=[];for(var k=0;k<20;k++)a.push({id:id*20+k});
+  try{await LN.cancel({notifications:a})}catch(e){}
+}
+async function finish(id){var r=find(id);if(!r)return;r.done=true;save();await cancelR(id);render()}
+async function snooze(id,min){
+  var r=find(id);if(!r)return;
+  await cancelR(id);
+  r.when=Date.now()+min*60000;r.done=false;r.snz=(r.snz||0)+1;save();
+  try{await sched(r)}catch(e){}
+  render();
+}
+async function remove(id){await cancelR(id);S.list=S.list.filter(function(r){return r.id!==id});save();render()}
+
+/* ---- screen ---- */
+function state(r){return r.done?"done":(r.when>Date.now()?"soon":"over")}
+function card(r){
+  var s=state(r),tag=s==="done"?"সম্পন্ন":s==="over"?"সময় পার হয়েছে":"আসছে";
+  var h='<div class="card"><span class="tag '+s+'">'+tag+'</span> <small class="mute">'+esc(fmt(r.when))+(r.rep&&s!=="done"?", প্রতি "+bn(r.rep)+" মিনিটে বারবার":"")+(r.snz?", "+bn(r.snz)+" বার পিছিয়েছে":"")+'</small>';
+  h+='<p class="txt">'+esc(r.text)+'</p><div class="row">';
+  if(!r.done)h+='<button class="p" type="button" data-a="done" data-id="'+r.id+'">সম্পন্ন</button><select id="sz'+r.id+'" aria-label="কতক্ষণ পরে">'+SNZ.map(function(m){return '<option value="'+m+'">'+bn(m)+' মিনিট পরে</option>'}).join("")+'</select><button type="button" data-a="snz" data-id="'+r.id+'">পরে মনে করাও</button>';
+  h+='<button type="button" data-a="del" data-id="'+r.id+'">মুছুন</button></div></div>';
+  return h;
+}
+function render(){
+  var L=S.list,now=Date.now(),over=L.filter(function(r){return state(r)==="over"}),soon=L.filter(function(r){return state(r)==="soon"}).sort(function(a,b){return a.when-b.when}),dn=L.filter(function(r){return r.done}).sort(function(a,b){return b.when-a.when}).slice(0,10),h="";
+  if(over.length)h+='<h2 class="over">এখনো করা হয়নি</h2>'+over.map(card).join("");
+  if(soon.length)h+='<h2>আসছে</h2>'+soon.map(card).join("");
+  if(dn.length)h+='<h2>সম্পন্ন</h2>'+dn.map(card).join("");
+  if(!L.length)h='<p class="mute">এখনও কোনো রিমাইন্ডার নেই। ওপরে প্রথমটি সেট করুন।</p>';
+  $("list").innerHTML=h;
+}
+$("list").addEventListener("click",function(e){
+  var a=e.target.getAttribute&&e.target.getAttribute("data-a");if(!a)return;
+  var id=+e.target.getAttribute("data-id");
+  if(a==="done")finish(id);
+  else if(a==="snz")snooze(id,+$("sz"+id).value);
+  else if(a==="del")remove(id);
+});
+document.querySelector(".chips").addEventListener("click",function(e){
+  var q=e.target.getAttribute&&e.target.getAttribute("data-q");if(!q)return;
+  if(q==="morning"){var d=new Date();d.setDate(d.getDate()+1);d.setHours(8,0,0,0);setDT(d)}
+  else setDT(new Date(Date.now()+(+q)*60000));
+});
+$("f").addEventListener("submit",async function(e){
+  e.preventDefault();
+  var text=$("txt").value.trim(),when=new Date($("dt").value+"T"+$("tm").value).getTime(),rep=+$("rep").value;
+  if(!text)return;
+  if(!(when>Date.now()+5000)){msg("ভবিষ্যতের তারিখ ও সময় দিন।");return}
+  var r={id:++S.seq,text:text,when:when,rep:rep,max:rep?8:0,done:false};
+  S.list.push(r);save();
+  try{await sched(r);msg(N?"সেট হয়েছে: "+fmt(when):"সংরক্ষিত হয়েছে, কিন্তু ব্রাউজারে নোটিফিকেশন আসবে না। Android অ্যাপে ব্যবহার করুন।")}
+  catch(err){msg("নোটিফিকেশন সেট করা যায়নি: "+(err&&err.message?err.message:err))}
+  $("txt").value="";setDT(new Date(Date.now()+10*60000));render();
+});
+$("test").addEventListener("click",async function(){
+  if(!N){msg("পরীক্ষা শুধু Android অ্যাপে কাজ করবে।");return}
+  try{await LN.schedule({notifications:[{id:2147000000,title:"⏰ পরীক্ষা",body:"নোটিফিকেশন ঠিকমতো কাজ করছে",channelId:"rem",schedule:{at:new Date(Date.now()+10000),allowWhileIdle:true}}]});msg("১০ সেকেন্ড পরে নোটিফিকেশন আসবে। চাইলে অ্যাপ বন্ধ করে দিন।")}
+  catch(err){msg("পরীক্ষা ব্যর্থ: "+(err&&err.message?err.message:err))}
+});
+
+/* ---- permissions and native setup ---- */
+async function perm(){
+  var box=$("setup");
+  if(!N){box.hidden=false;$("stitle").textContent="এটি ব্রাউজারে খুলেছে";$("stext").textContent="নোটিফিকেশন পেতে এটি Android অ্যাপ (APK) হিসেবে ইনস্টল করে খুলুন।";$("grant").hidden=true;return}
+  var ok=false;
+  try{
+    var p=await LN.checkPermissions(),ex={exact_alarm:"granted"};
+    try{ex=await LN.checkExactNotificationSetting()}catch(e){}
+    ok=p.display==="granted"&&ex.exact_alarm==="granted";
+  }catch(e){}
+  box.hidden=ok;
+  if(!ok){$("stitle").textContent="অনুমতি দরকার";$("stext").textContent="সময়মতো নোটিফিকেশন পেতে নোটিফিকেশন ও ঠিক-সময়ের অ্যালার্মের অনুমতি দিন।"}
+}
+$("grant").addEventListener("click",async function(){
+  try{
+    await LN.requestPermissions();
+    var ex=await LN.checkExactNotificationSetting();
+    if(ex.exact_alarm!=="granted")await LN.changeExactNotificationSetting();
+  }catch(e){}
+  perm();
+});
+function onAct(e){
+  var rid=e&&e.notification&&e.notification.extra&&e.notification.extra.rid,a=e.actionId;
+  if(rid==null)return;
+  if(a==="done")finish(rid);
+  else if(a==="s10")snooze(rid,10);
+  else if(a==="s60")snooze(rid,60);
+  if(a!=="tap"&&AP&&AP.minimizeApp)setTimeout(function(){AP.minimizeApp()},600);
+}
+async function init(){
+  render();perm();
+  if(!N)return;
+  try{await LN.createChannel({id:"rem",name:"রিমাইন্ডার",description:"সময়মতো মনে করানোর নোটিফিকেশন",importance:5,visibility:1,vibration:true,lights:true})}catch(e){}
+  try{await LN.registerActionTypes({types:[{id:"REM",actions:[{id:"done",title:"সম্পন্ন"},{id:"s10",title:"১০ মিনিট পরে"},{id:"s60",title:"১ ঘণ্টা পরে"}]}]})}catch(e){}
+  try{LN.addListener("localNotificationActionPerformed",onAct)}catch(e){}
+  try{AP&&AP.addListener("appStateChange",function(s){if(s.isActive){render();perm()}})}catch(e){}
+}
+init();
+})();
+</script>
+</body>
+</html>
